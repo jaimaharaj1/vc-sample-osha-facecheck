@@ -1,0 +1,12 @@
+# Build outputs
+bin/
+obj/
+publish/
+deploy.zip
+
+# User secrets
+appsettings.Development.json
+
+# IDE
+.vs/
+*.user

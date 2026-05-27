@@ -1,0 +1,134 @@
+﻿@page
+@model AspNetCoreVerifiableCredentials.Pages.IssuerModel
+@{
+    ViewData["Title"] = "Issuer";
+}
+<div id="wrap">
+    <div style="text-align: center;">
+        <img id="logo" src="VerifiedCredentialExpert-icon.png" height=200px; />
+        <h1 id="idTitle">Verifiable Credential Issuance</h1>
+        <h2 id="idSubTitle"></h2>
+
+        <p id="photo-help" style="text-align:left; display:none">
+            This verifiable credential includes a photo claim that can be used for biometric face check during presentation.
+            Choose how you'd like to provide your photo, then click Issue Credential.
+            <br /><br />
+            The photo should be a portrait photo of at least 200x200 pixels. Glasses, masks, hats, headphones, head coverings and face coverings will result in failure in liveness checks during presentations.
+        </p>
+
+        <div id="photo-source-choice" style="display:none; text-align:left; margin: 15px 0;">
+            <strong>Photo source:</strong><br />
+            <label style="margin-right:20px;">
+                <input type="radio" name="photoSource" value="entra" checked /> Use my Entra ID profile photo
+            </label><br />
+            <label style="margin-right:20px;">
+                <input type="radio" name="photoSource" value="selfie" /> Take a selfie
+            </label><br />
+            <label>
+                <input type="radio" name="photoSource" value="upload" /> Upload a photo
+            </label>
+        </div>
+
+        <div id="message-wrapper" class="margin-bottom-75" style="display: none">
+            <i class="fas fa-user-check green icon-text-large margin-bottom-25"></i>
+            <div id="message"></div>
+        </div>
+
+        <button type="button" id="issue-credential" class="button bg-nw-purple text-nw-white">Issue Credential</button>
+        <button type="button" id="check-result" class="button bg-nw-purple text-nw-white" style="display:none">Check Result</button>
+        <button type="button" id="take-selfie" class="button bg-nw-purple text-nw-white" style="display:none">Take Selfie</button>
+        <input type='file' id="imageUpload" accept="image/*" class="button bg-nw-blue text-nw-white" style="display:none" />
+        <br /><br />
+        <div id="qrcode" style="text-align:center; display:none"></div>
+        <br />
+        <div id="pinCode" style="display: none"></div>
+        <br />
+        <img id="selfie" width="240" height="320" style="display:none" />
+
+        <script src="qrcode.min.js"></script>
+        <script src="verifiedid.requestservice.client.js"></script>
+        <script src="verifiedid.uihandler.js"></script>
+
+        <script>
+            var qrcode = new QRCode("qrcode", { width: 150, height: 150 });
+            var havePhotoClaim = false;
+
+            fetch('api/issuer/get-manifest')
+                .then(function (response) {
+                    response.text()
+                        .catch(error => displayMessage(error))
+                        .then(function (message) {
+                            var manifest = JSON.parse(message);
+                            document.getElementById('idTitle').innerHTML = "Issuance of " + manifest.display.card.title + " by " + manifest.display.card.issuedBy;
+                            document.getElementById('idSubTitle').innerHTML = manifest.display.card.description;
+                            document.getElementById('logo').src = manifest.display.card.logo.uri;
+                            // if the manifest has a claim with type image/jp[e]g, then we should support adding a photo
+                            if (message.toLowerCase().includes("image/jp")) {
+                                havePhotoClaim = true;
+                                document.getElementById("photo-help").style.display = "";
+                                document.getElementById("photo-source-choice").style.display = "";
+                                updatePhotoSourceUI();
+                            }
+                        }).catch(error => { console.log(error.message); })
+                }).catch(error => { console.log(error.message); })
+
+            function getSelectedPhotoSource() {
+                return document.querySelector('input[name="photoSource"]:checked').value;
+            }
+
+            function updatePhotoSourceUI() {
+                var source = getSelectedPhotoSource();
+                if (source === 'selfie') {
+                    document.getElementById("take-selfie").style.display = "";
+                    document.getElementById("imageUpload").style.display = "none";
+                } else if (source === 'upload') {
+                    document.getElementById("take-selfie").style.display = "none";
+                    document.getElementById("imageUpload").style.display = "";
+                } else {
+                    // entra - hide both
+                    document.getElementById("take-selfie").style.display = "none";
+                    document.getElementById("imageUpload").style.display = "none";
+                    document.getElementById("selfie").style.display = "none";
+                }
+            }
+
+            document.querySelectorAll('input[name="photoSource"]').forEach(function (radio) {
+                radio.addEventListener('change', updatePhotoSourceUI);
+            });
+
+            document.getElementById('issue-credential').addEventListener('click', () => {
+                if (havePhotoClaim) {
+                    var source = getSelectedPhotoSource();
+                    if (source === 'entra') {
+                        // Tell backend to use Entra ID photo — pass photo-source header
+                        requestService.photoSource = 'entra';
+                    } else {
+                        requestService.photoSource = 'custom';
+                        setUserPhoto();
+                    }
+                    hideShowPhotoElements("none");
+                    document.getElementById("photo-source-choice").style.display = "none";
+                    // make sure the photo is sent to API in backend before we continue
+                    setTimeout(requestService.createIssuanceRequest(), 250);
+                } else {
+                    requestService.createIssuanceRequest();
+                }
+            });
+
+            document.getElementById('take-selfie').addEventListener('click', () => {
+                document.getElementById("selfie").src = "";
+                document.getElementById("selfie").style.display = "none";
+                document.getElementById("imageUpload").style.display = "none";
+                requestService.createSelfieRequest();
+            });
+
+            document.getElementById('check-result').addEventListener('click', () => {
+                requestService.pollRequestStatus(requestService.request.id);
+            });
+
+            document.getElementById('imageUpload').addEventListener('change', function (e) {
+                uploadImage(e)
+            });
+        </script>
+    </div>
+</div>
